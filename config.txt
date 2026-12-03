@@ -5,6 +5,6 @@ tiempo_carga_camion 2
 duracion_jornada_minutos 30
 cantidad_muelles 1
 cantidad_zonas 3
-maximo_buques 2
-maximo_camion 5
+maximo_buques 3
+maximo_camion 6
 maximo_contenedores_por_buque 3

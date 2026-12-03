@@ -480,6 +480,17 @@ int eliminarPorClave(tArbol* pa,void* clave, unsigned tam, Cmp cmp)
     return eliminarRaiz(pa);
 }
 
+void liberarArbol(tArbol *pa)
+{
+    if (pa == NULL || *pa == NULL)
+        return;
+    liberarArbol(&(*pa)->izq);
+    liberarArbol(&(*pa)->der);
+    free((*pa)->dato);
+    free(*pa);
+    *pa = NULL;
+}
+
 /*void cargarOrdEnBalanceado(tArbol* pa, FILE* arch, int ini, int fin)
 {
     size_t med = (ini+fin)/2;

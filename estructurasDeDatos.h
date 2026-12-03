@@ -101,6 +101,7 @@ int eliminarPorClave(tArbol* pa,void* clave, unsigned tam, Cmp cmp);
 tNodoA** buscarMayor(tArbol* pa);
 tNodoA** buscarMenor(tArbol* pa);
 tNodoA** buscarClave(tArbol* pa,const void* clave, Cmp cmp);
+void liberarArbol(tArbol *pa);
 void cargarOrdEnBalanceado(tArbol* pa, FILE* arch, int ini, int fin);
 int indexarOrdenado(tArbol* pa, FILE* arch);
 

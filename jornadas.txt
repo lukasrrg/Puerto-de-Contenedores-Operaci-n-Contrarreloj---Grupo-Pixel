@@ -1,0 +1,13 @@
+Operador: MEL          | Tiempo:  10 min | Entregados:  1 | BuquesDesc:  1 | CamPend:  1 | Reorg:  2 | Puntaje: 13 pts
+Operador: JUAN         | Tiempo:  15 min | Entregados:  1 | BuquesDesc:  1 | CamPend:  2 | Reorg:  0 | Puntaje: 11 pts
+Operador: LUIS         | Tiempo:  11 min | Entregados:  1 | BuquesDesc:  2 | CamPend:  0 | Reorg:  1 | Puntaje: 20 pts
+Operador: SPEED        | Tiempo:   4 min | Entregados:  0 | BuquesDesc:  0 | CamPend:  0 | Reorg:  0 | Puntaje: 0 pts
+Operador: MANUEL       | Tiempo:   2 min | Entregados:  0 | BuquesDesc:  0 | CamPend:  0 | Reorg:  0 | Puntaje: 0 pts
+Operador: YO2          | Tiempo:  18 min | Entregados:  1 | BuquesDesc:  3 | CamPend:  0 | Reorg:  0 | Puntaje: 25 pts
+Operador: YO3          | Tiempo:   4 min | Entregados:  0 | BuquesDesc:  1 | CamPend:  1 | Reorg:  0 | Puntaje: 3 pts
+Operador: YO4          | Tiempo:  24 min | Entregados:  5 | BuquesDesc:  3 | CamPend:  0 | Reorg:  0 | Puntaje: 65 pts
+Operador: YO2          | Tiempo:  23 min | Entregados:  3 | BuquesDesc:  2 | CamPend:  0 | Reorg:  0 | Puntaje: 40 pts
+Operador: MANUEL       | Tiempo:  30 min | Entregados:  5 | BuquesDesc:  3 | CamPend:  1 | Reorg:  1 | Puntaje: 63 pts
+Operador: YI           | Tiempo:   0 min | Entregados:  0 | BuquesDesc:  0 | CamPend:  0 | Reorg:  0 | Puntaje: 0 pts
+Operador: YO           | Tiempo:   0 min | Entregados:  0 | BuquesDesc:  0 | CamPend:  0 | Reorg:  0 | Puntaje: 0 pts
+Operador: 1            | Tiempo:   2 min | Entregados:  0 | BuquesDesc:  0 | CamPend:  2 | Reorg:  0 | Puntaje: -4 pts

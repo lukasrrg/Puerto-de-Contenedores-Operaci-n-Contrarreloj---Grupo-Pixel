@@ -3,20 +3,22 @@
 
 #include "estructurasDeDatos.h"
 
-#define TAM_COD_CONTENEDOR 5
+// Declaración previa para evitar inclusión circular con simulador.h
+typedef struct tConfiguracion tConfiguracion;
+
+// Definiciones de tamaños
+#define TAM_COD_CONTENEDOR 10
 #define TAM_COD_MUELLE 15
-#define TAM_COD_BUQUE 5
-#define TAM_COD_CAMION 5
+#define TAM_COD_BUQUE 10
+#define TAM_COD_CAMION 10
 #define TAM_COD_ZONA 15
-#define TAM_MAX_NOMBRE_OPERADOR 6
+#define TAM_MAX_NOMBRE_OPERADOR 60
 #define MAX_LARGO_LINEA 200
 
 #define TODO_OK 0
 
 #define HAY_EVENTO_FUTURO 1
 #define NO_HAY_EVENTO_FUTURO 0
-//#define MUELLE_DISPONIBLE 1
-//#define MUELLE_NO_DISPONIBLE 0
 #define CONTENEDOR_NO_ENCONTRADO 51
 
 #define FIN_DE_JORNADA 0
@@ -24,86 +26,90 @@
 
 #define ARCHIVO_NO_ENCONTRADO 789
 
-
-
 typedef struct
 {
     char codigo[TAM_COD_CONTENEDOR];
-} tContenedor;                              //Si no tiene ningun otro campo quizas es mas facil hacer directamente typedef char codigo[TAM_COD_CONTENEDOR] tContenedor
+} tContenedor;
 
 typedef struct
 {
     char codigo[TAM_COD_BUQUE];
     tCola sigContenedor;
-    //tPila o tCola sigContenedor;      Decidir si se usa con pila o con cola
 } tBuque;
 
 typedef struct
 {
     char codigo[TAM_COD_MUELLE];
-    int disponible; //Actua como booleano, 0 = no disponible, 1 = disponible
-    tBuque buqueAtracado;  // <--- Agregado
+    int disponible; // 1 = Disponible, 0 = Ocupado
+    tBuque buqueAtracado;
 } tMuelle;
 
 typedef struct
 {
     char codigo[TAM_COD_CAMION];
-    tContenedor contenedorBuscado;      //Depende de como lo implementemos quizas conviene guardar solo el codigo y no la estructura entera
+    tContenedor contenedorBuscado;
 } tCamion;
 
 typedef struct
 {
     tPila pila;
-    int capacidad;
-    char codigo [TAM_COD_ZONA];
-} tZona;                            //cada zona tiene su pila, código de zona y capacidad
+    int capacidad;          // Capacidad máxima configurada (cap_max_pila)
+    int cantContenedores;   // Cantidad actual de contenedores apilados
+    char codigo[TAM_COD_ZONA];
+} tZona;
 
 typedef struct
 {
     char nombre[TAM_MAX_NOMBRE_OPERADOR];
     int partidasJugadas;
     int maxPuntaje;
+    int puntajeAcumulado;
 } tOperador;
 
-
 typedef struct
+{
+    int minutoInicio;
+    int minutoFin;
+    char codigoOp[5];
+    char codContenedor[TAM_COD_CONTENEDOR];
+    char origen[TAM_COD_ZONA];
+    char destino[TAM_COD_ZONA];
+} tRegistroOperacion;
+
+typedef struct tPuerto
 {
     int tiempoAnterior;
     int tiempoActual;
     int puntuacionProvisoria;
     tLista listaMuelles;
-    tMuelle muelles[10];     // <--- Arreglo de muelles
-    int cantMuelles;         // <--- Cantidad de muelles
+    int cantMuelles;
     tCola colaBuques;
-    tLista listaZonas;      // Lista dinÃ¡mica de Zonas (donde cada zona tiene una tPila)
+    tLista listaZonas;
     tCola colaCamiones;
+    tLista historialOperaciones;
     int operacionesRealizadas;
-} tPuerto;                   //Variables de la partida en una sola estructura
+    int contenedoresEntregados;
+    int buquesDescargados;
+    int reorganizacionesRealizadas;
+} tPuerto;
 
-typedef struct
-{
-    char tipo;              //Vale B si es un buque o K si es un camion
-    int tiempo;
-    tCola contenedores;
-} tEventoFuturo;
+#include "simulador.h"
 
-#include "simulador.h" //Este include es para que lo tome a tPuerto en simulador. No mover
+// COMANDOS
+void mostrarEstadoPuerto(const tPuerto *puerto);
+int entregarContenedor(tPuerto *puerto, int minInicio, int minFin);
+int descargar(tPuerto *puerto, const tConfiguracion *config, const char *codMuelle, const char *codZona, int minInicio, int minFin);
+int reubicar(tPuerto *puerto, const char *codZonaOrigen, const char *codZonaDestino, int minInicio, int minFin);
 
-//COMANDOS
-//int comandosDisponibles(const tPuerto *puerto, tLista *listaComandos) Devuelve la cantidad de comandos posibles y guarda en la lista los comandos detectados como disponibles
-void mostrarEstadoPuerto(const tPuerto *puerto); //VER
-int entregarContenedor(tPuerto *puerto); //ENT
-int descargar(tPuerto *puerto, const tConfiguracion *config, const char *codMuelle, const char *codZona);//DES
-int reubicar(tLista *listaZonas, const char *codZonaOrigen, const char *codZonaDestino); //REU
-
-//Funciones de buques, camiones, contenedor, etc
-void mostrarMuelle(const void *muelle);
-void mostrarBuque(const void *buqueDato);
-int actualizarBuquesCamiones(tPuerto *puerto);                      //Devuelve HAY_EVENTO_FUTURO o NO_HAY_EVENTO_FUTURO
-int procesarLineaPuerto(char *linea, tPuerto *puerto);      //Devuelve HAY_EVENTO_FUTURO o NO_HAY_EVENTO_FUTURO
-int muelleDisponible(const void *muelleDato, const void *nulo);
-void devolverMuelle(void *dato, void *destino);
-void atracarBuque(tMuelle *muelle, tBuque *buque);
+// Auxiliares y soporte
+tNodo* localizarZona(tLista *listaZonas, const char *codZona);
+tMuelle* localizarMuelle(tLista *listaMuelles, const char *codMuelle);
+tMuelle* buscarMuelleLibre(tLista *listaMuelles);
+void asignarBuquesEnEspera(tPuerto *puerto);
+void registrarHistorial(tPuerto *puerto, int minInicio, int minFin, const char *op, const char *cont, const char *orig, const char *dest);
+int hayOperacionesValidas(const tPuerto *puerto, const tConfiguracion *config);
+int hayCargaOCamionesPendientes(const tPuerto *puerto);
 void liberarMemoriaPuerto(tPuerto *puerto);
+int proximoMinutoEvento(FILE *archEscenario, int tiempoActual, int duracionJornada);
 
 #endif // PUERTO_H_INCLUDED

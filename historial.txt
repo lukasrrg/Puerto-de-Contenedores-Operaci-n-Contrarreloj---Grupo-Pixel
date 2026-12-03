@@ -1,0 +1,2 @@
+=== HISTORIAL DE OPERACIONES (1) ===
+[T=0 -> T=2] DES | Contenedor: C101 | Origen: B001 -> Destino: Z1

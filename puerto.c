@@ -1,47 +1,229 @@
 #include "puerto.h"
 #include "simulador.h"
 
-//int comandosDisponibles(const tPuerto *puerto, tLista *listaComandos)
-//{
-//    criterios para saber si un comando esta disponible:
-//        SALIR, VER y ESP: SIEMPRE
-//        REU --> si existe al menos una zona de almacenamiento con al menos 1 espacio libre
-//        DES --> si existe buque en algun muelle y espacio en la zona de almacenamiento
-//        ENT --> si el contenedor que pide el primer camion de la cola esta en el tope de alguna zona de almacenamiento
-//}
+tMuelle* localizarMuelle(tLista *listaMuelles, const char *codMuelle)
+{
+    if (listaMuelles == NULL || *listaMuelles == NULL || codMuelle == NULL)
+        return NULL;
 
-//VER
+    tNodo *nodo = *listaMuelles;
+    while (nodo != NULL)
+    {
+        tMuelle *m = (tMuelle *)nodo->dato;
+        if (strcmp(m->codigo, codMuelle) == 0)
+            return m;
+        nodo = nodo->sig;
+    }
+    return NULL;
+}
+
+tMuelle* buscarMuelleLibre(tLista *listaMuelles)
+{
+    if (listaMuelles == NULL || *listaMuelles == NULL)
+        return NULL;
+
+    tNodo *nodo = *listaMuelles;
+    while (nodo != NULL)
+    {
+        tMuelle *m = (tMuelle *)nodo->dato;
+        if (m->disponible == 1)
+            return m;
+        nodo = nodo->sig;
+    }
+    return NULL;
+}
+
+void asignarBuquesEnEspera(tPuerto *puerto)
+{
+    while (!colaVacia(&puerto->colaBuques))
+    {
+        tMuelle *muelleLibre = buscarMuelleLibre(&puerto->listaMuelles);
+        if (muelleLibre == NULL)
+            break;
+
+        tBuque buqueSiguiente;
+        memset(&buqueSiguiente, 0, sizeof(tBuque));
+        if (sacarDeCola(&puerto->colaBuques, &buqueSiguiente, sizeof(tBuque)) == TODO_OK)
+        {
+            muelleLibre->disponible = 0;
+            muelleLibre->buqueAtracado = buqueSiguiente;
+            printf(" -> [ATRACO] El Buque %s salio de la cola y atraco en Muelle %s.\n",
+                   buqueSiguiente.codigo, muelleLibre->codigo);
+        }
+    }
+}
+
+void registrarHistorial(tPuerto *puerto, int minInicio, int minFin, const char *op, const char *cont, const char *orig, const char *dest)
+{
+    tRegistroOperacion reg;
+    memset(&reg, 0, sizeof(tRegistroOperacion));
+    reg.minutoInicio = minInicio;
+    reg.minutoFin = minFin;
+    strncpy(reg.codigoOp, op, sizeof(reg.codigoOp) - 1);
+    strncpy(reg.codContenedor, cont, sizeof(reg.codContenedor) - 1);
+    strncpy(reg.origen, orig, sizeof(reg.origen) - 1);
+    strncpy(reg.destino, dest, sizeof(reg.destino) - 1);
+
+    insertarAlFinal(&puerto->historialOperaciones, &reg, sizeof(tRegistroOperacion));
+}
+
+int hayOperacionesValidas(const tPuerto *puerto, const tConfiguracion *config)
+{
+    int tiempoRestante = config->duracion_jornada_minutos - puerto->tiempoActual;
+
+    // 1. Verificar si es posible DES (hay al menos 1 buque atracado con carga, 1 zona con espacio y tiempo suficiente)
+    if (tiempoRestante >= config->tiempo_descarga_contenedor)
+    {
+        int hayBuqueConCarga = 0;
+        tNodo *nm = puerto->listaMuelles;
+        while (nm != NULL)
+        {
+            tMuelle *m = (tMuelle *)nm->dato;
+            if (m->disponible == 0 && !colaVacia(&m->buqueAtracado.sigContenedor))
+            {
+                hayBuqueConCarga = 1;
+                break;
+            }
+            nm = nm->sig;
+        }
+
+        int hayZonaConEspacio = 0;
+        tNodo *nz = puerto->listaZonas;
+        while (nz != NULL)
+        {
+            tZona *z = (tZona *)nz->dato;
+            if (z->cantContenedores < z->capacidad)
+            {
+                hayZonaConEspacio = 1;
+                break;
+            }
+            nz = nz->sig;
+        }
+
+        if (hayBuqueConCarga && hayZonaConEspacio)
+            return 1;
+    }
+
+    // 2. Verificar si es posible REU (al menos 1 zona no vacia y otra zona distinta con espacio y tiempo suficiente)
+    if (tiempoRestante >= config->tiempo_reubicacion_contenedor)
+    {
+        tNodo *nzOrig = puerto->listaZonas;
+        while (nzOrig != NULL)
+        {
+            tZona *zo = (tZona *)nzOrig->dato;
+            if (!pilaVacia(&zo->pila))
+            {
+                tNodo *nzDest = puerto->listaZonas;
+                while (nzDest != NULL)
+                {
+                    tZona *zd = (tZona *)nzDest->dato;
+                    if (strcmp(zo->codigo, zd->codigo) != 0 && zd->cantContenedores < zd->capacidad)
+                        return 1;
+                    nzDest = nzDest->sig;
+                }
+            }
+            nzOrig = nzOrig->sig;
+        }
+    }
+
+    // 3. Verificar si es posible ENT (hay camion esperando, su contenedor en tope de alguna zona y tiempo suficiente)
+    if (tiempoRestante >= config->tiempo_carga_camion && !colaVacia(&puerto->colaCamiones))
+    {
+        tCamion frente;
+        if (verPrimero(&puerto->colaCamiones, &frente, sizeof(tCamion)) == TODO_OK)
+        {
+            tNodo *nz = puerto->listaZonas;
+            while (nz != NULL)
+            {
+                tZona *z = (tZona *)nz->dato;
+                tContenedor tope;
+                if (!pilaVacia(&z->pila) && verTope(&z->pila, &tope, sizeof(tContenedor)) == TODO_OK)
+                {
+                    if (strcmp(tope.codigo, frente.contenedorBuscado.codigo) == 0)
+                        return 1;
+                }
+                nz = nz->sig;
+            }
+        }
+    }
+
+    return 0;
+}
+
+int hayCargaOCamionesPendientes(const tPuerto *puerto)
+{
+    if (!colaVacia(&puerto->colaCamiones) || !colaVacia(&puerto->colaBuques))
+        return 1;
+
+    tNodo *nm = puerto->listaMuelles;
+    while (nm != NULL)
+    {
+        tMuelle *m = (tMuelle *)nm->dato;
+        if (m->disponible == 0 && !colaVacia(&m->buqueAtracado.sigContenedor))
+            return 1;
+        nm = nm->sig;
+    }
+
+    return 0;
+}
+
+// VER (No consume tiempo)
 void mostrarEstadoPuerto(const tPuerto *puerto)
 {
-    tNodo *nodoZonaActual;
-    tZona *zona;
-    tNodo *nodoCamion;
-    tCamion *camion;
-
     printf("\n=================== ESTADO DEL PUERTO ===================\n");
     printf(" Tiempo Actual (T): %d min\n", puerto->tiempoActual);
     printf(" Puntuacion Provisoria: %d pts\n", puerto->puntuacionProvisoria);
     printf("---------------------------------------------------------\n");
 
-    // 1. Mostrar Muelles
+    // 1. Mostrar Muelles y proximo contenedor de cada buque atracado
     printf(" MUELLES\n");
-    for (int i = 0; i < puerto->cantMuelles; i++)
+    tNodo *nodoMuelle = puerto->listaMuelles;
+    while (nodoMuelle != NULL)
     {
-        printf("  - Muelle %s: ", puerto->muelles[i].codigo);
-        if (puerto->muelles[i].disponible == 1)
+        tMuelle *m = (tMuelle *)nodoMuelle->dato;
+        printf("  - Muelle %s: ", m->codigo);
+        if (m->disponible == 1)
         {
             printf("Disponible\n");
         }
         else
         {
-            printf("Ocupado por Buque %s\n", puerto->muelles[i].buqueAtracado.codigo);
+            tContenedor proxCont;
+            if (verPrimero(&m->buqueAtracado.sigContenedor, &proxCont, sizeof(tContenedor)) == TODO_OK)
+                printf("Ocupado por Buque %s (Proximo contenedor: %s)\n", m->buqueAtracado.codigo, proxCont.codigo);
+            else
+                printf("Ocupado por Buque %s (Sin contenedores)\n", m->buqueAtracado.codigo);
+        }
+        nodoMuelle = nodoMuelle->sig;
+    }
+
+    // Mostrar cantidad y codigos de buques esperando en cola
+    int cantBuquesEspera = 0;
+    tNodo *nodoB = puerto->colaBuques.pri;
+    while (nodoB != NULL)
+    {
+        cantBuquesEspera++;
+        nodoB = nodoB->sig;
+    }
+    printf("  Buques esperando en cola (%d): ", cantBuquesEspera);
+    if (cantBuquesEspera == 0)
+    {
+        printf("Ninguno\n");
+    }
+    else
+    {
+        nodoB = puerto->colaBuques.pri;
+        while (nodoB != NULL)
+        {
+            tBuque *b = (tBuque *)nodoB->dato;
+            printf("%s%s", b->codigo, (nodoB->sig != NULL) ? ", " : "\n");
+            nodoB = nodoB->sig;
         }
     }
-    printf("  Buques esperando en cola: %s\n", colaVacia(&puerto->colaBuques) ? "Ninguno" : "Si");
 
-    // 2. Mostrar Zonas de Almacenamiento
+    // 2. Mostrar TODO el contenido de las pilas de cada zona de almacenamiento
     printf("\n ZONAS DE ALMACENAMIENTO\n");
-    nodoZonaActual = puerto->listaZonas;
+    tNodo *nodoZonaActual = puerto->listaZonas;
 
     if (nodoZonaActual == NULL)
     {
@@ -51,45 +233,52 @@ void mostrarEstadoPuerto(const tPuerto *puerto)
     {
         while (nodoZonaActual != NULL)
         {
-            zona = (tZona *)nodoZonaActual->dato;
-            tContenedor topeCont;
-            memset(&topeCont, 0, sizeof(tContenedor));
+            tZona *zona = (tZona *)nodoZonaActual->dato;
+            printf("  - Zona %s (%d/%d): ", zona->codigo, zona->cantContenedores, zona->capacidad);
 
-            printf("  - Zona %s: ", zona->codigo);
-
-            // Verificamos si la pila de la zona tiene contenedores o esta vacia
             if (pilaVacia(&zona->pila))
             {
                 printf("[Vacia]\n");
             }
-            else if (verTope(&zona->pila, &topeCont, sizeof(tContenedor)) == TODO_OK)
-            {
-                printf("Tope -> [%s]\n", topeCont.codigo);
-            }
             else
             {
-                printf("[Vacia]\n");
+                tPila pilaAux;
+                crearPila(&pilaAux);
+                tContenedor contAux;
+
+                printf("Tope -> ");
+                while (!pilaVacia(&zona->pila))
+                {
+                    sacarDePila(&zona->pila, &contAux, sizeof(tContenedor));
+                    printf("[%s] ", contAux.codigo);
+                    ponerEnPila(&pilaAux, &contAux, sizeof(tContenedor));
+                }
+                while (!pilaVacia(&pilaAux))
+                {
+                    sacarDePila(&pilaAux, &contAux, sizeof(tContenedor));
+                    ponerEnPila(&zona->pila, &contAux, sizeof(tContenedor));
+                }
+                printf("\n");
             }
 
             nodoZonaActual = nodoZonaActual->sig;
         }
     }
+
     // 3. Ventana de Planificacion (Hasta 3 camiones sin alterar la Cola)
     printf("\n VENTANA DE PLANIFICACION - CAMIONES EN ESPERA\n");
     if (colaVacia(&puerto->colaCamiones))
     {
-        printf("No hay camiones esperando.\n");
+        printf("  No hay camiones esperando.\n");
     }
     else
     {
-        nodoCamion = puerto->colaCamiones.pri;
+        tNodo *nodoCamion = puerto->colaCamiones.pri;
         int contador = 1;
 
         while (nodoCamion != NULL && contador <= 3)
         {
-            camion = (tCamion *)nodoCamion->dato;
-
-            // Accedemos correctamente al string dentro del struct anidado
+            tCamion *camion = (tCamion *)nodoCamion->dato;
             printf("  %d) Camion %s -> Solicita Contenedor %s %s\n",
                    contador,
                    camion->codigo,
@@ -103,45 +292,38 @@ void mostrarEstadoPuerto(const tPuerto *puerto)
     printf("=========================================================\n\n");
 }
 
-// ENT
-int entregarContenedor(tPuerto *puerto)
+// ENT (Se ejecuta en T_fin)
+int entregarContenedor(tPuerto *puerto, int minInicio, int minFin)
 {
     tCamion camion;
     tNodo *nodoZonaActual = puerto->listaZonas;
     tZona *zonaActual;
     tContenedor contenedorActual;
 
-    // 1. Validar si hay camiones en la cola de espera
     if (colaVacia(&puerto->colaCamiones))
-    {
         return CONTENEDOR_NO_ENCONTRADO;
-    }
 
-    // 2. Inspeccionar el frente de la cola de camiones sin desencolarlo
     verPrimero(&puerto->colaCamiones, &camion, sizeof(tCamion));
 
-    // 3. Recorrer la lista dinamica de zonas para buscar el contenedor solicitado
     while (nodoZonaActual != NULL)
     {
         zonaActual = (tZona *)nodoZonaActual->dato;
 
-        // Validar que la pila de la zona actual no este vacia
         if (!pilaVacia(&zonaActual->pila))
         {
-            // Consultar el tope de la pila de contenedores de la zona
             if (verTope(&zonaActual->pila, &contenedorActual, sizeof(tContenedor)) == TODO_OK)
             {
-                // Verificar si el contenedor en el tope coincide con el buscado por el camion
                 if (strcmp(contenedorActual.codigo, camion.contenedorBuscado.codigo) == 0)
                 {
-                    // Si coincide: Desapilar de la zona y desencolar el camion
                     sacarDePila(&zonaActual->pila, &contenedorActual, sizeof(tContenedor));
+                    zonaActual->cantContenedores--;
                     sacarDeCola(&puerto->colaCamiones, &camion, sizeof(tCamion));
 
-                    // Sumar bonificacion y contabilizar operacion si aplica en tu struct
                     puerto->puntuacionProvisoria += 10;
                     puerto->operacionesRealizadas++;
+                    puerto->contenedoresEntregados++;
 
+                    registrarHistorial(puerto, minInicio, minFin, "ENT", contenedorActual.codigo, zonaActual->codigo, camion.codigo);
                     return TODO_OK;
                 }
             }
@@ -152,27 +334,16 @@ int entregarContenedor(tPuerto *puerto)
     return CONTENEDOR_NO_ENCONTRADO;
 }
 
-//DES
-int descargar(tPuerto *puerto, const tConfiguracion *config, const char *codMuelle, const char *codZona)
+// DES (Se ejecuta en T_fin, aplica consecuencias primero sin atracar buques nuevos aun)
+int descargar(tPuerto *puerto, const tConfiguracion *config, const char *codMuelle, const char *codZona, int minInicio, int minFin)
 {
-    // 1. Buscar el muelle ingresado
-    int idxMuelle = -1;
-    for (int i = 0; i < puerto->cantMuelles; i++)
-    {
-        if (strcmp(puerto->muelles[i].codigo, codMuelle) == 0)
-        {
-            idxMuelle = i;
-            break;
-        }
-    }
-
-    if (idxMuelle == -1 || puerto->muelles[idxMuelle].disponible == 1)
+    tMuelle *muelle = localizarMuelle(&puerto->listaMuelles, codMuelle);
+    if (muelle == NULL || muelle->disponible == 1)
     {
         printf("\n[ERROR] El muelle %s esta libre o no existe.\n", codMuelle);
         return OPCION_NO_VALIDA;
     }
 
-    // 2. Localizar la zona destino
     tNodo *nodoZona = localizarZona(&puerto->listaZonas, codZona);
     if (nodoZona == NULL)
     {
@@ -182,107 +353,104 @@ int descargar(tPuerto *puerto, const tConfiguracion *config, const char *codMuel
 
     tZona *zonaDestino = (tZona *)nodoZona->dato;
 
-    // 3. Validar capacidad de la pila de la zona
-    if (pilaLlena(&zonaDestino->pila, sizeof(tContenedor)))
+    // Validar capacidad real configurada de la zona
+    if (zonaDestino->cantContenedores >= zonaDestino->capacidad)
     {
-        printf("\n[ERROR] La Zona %s esta llena.\n", codZona);
+        printf("\n[ERROR] La Zona %s esta llena (cap=%d).\n", codZona, zonaDestino->capacidad);
         return OPCION_NO_VALIDA;
     }
 
-    // 4. Extraer el contenedor de la cola del buque atracado
+    // Verificar primero sin extraer por si fallara ponerEnPila
     tContenedor contenedorExtraido;
     memset(&contenedorExtraido, 0, sizeof(tContenedor));
-
-    if (sacarDeCola(&puerto->muelles[idxMuelle].buqueAtracado.sigContenedor, &contenedorExtraido, sizeof(tContenedor)) != TODO_OK)
+    if (verPrimero(&muelle->buqueAtracado.sigContenedor, &contenedorExtraido, sizeof(tContenedor)) != TODO_OK)
     {
         printf("\n[ERROR] El buque en %s no tiene mas contenedores para descargar.\n", codMuelle);
         return OPCION_NO_VALIDA;
     }
 
-    // 5. Apilar en la zona destino
-    ponerEnPila(&zonaDestino->pila, &contenedorExtraido, sizeof(tContenedor));
+    if (ponerEnPila(&zonaDestino->pila, &contenedorExtraido, sizeof(tContenedor)) != TODO_OK)
+    {
+        printf("\n[ERROR] No se pudo apilar el contenedor en la Zona %s.\n", codZona);
+        return OPCION_NO_VALIDA;
+    }
 
-    // 6. Avanzar reloj T y sumar operacion
-    puerto->tiempoActual += config->tiempo_descarga_contenedor;
+    // Extraer definitivamente de la cola del buque
+    sacarDeCola(&muelle->buqueAtracado.sigContenedor, &contenedorExtraido, sizeof(tContenedor));
+    zonaDestino->cantContenedores++;
     puerto->operacionesRealizadas++;
 
-    printf("\n -> [DESCARGA OK] Contenedor %s descargado de %s a Zona %s (+%d min -> T=%d min).\n",
-           contenedorExtraido.codigo, codMuelle, codZona,
-           config->tiempo_descarga_contenedor, puerto->tiempoActual);
+    registrarHistorial(puerto, minInicio, minFin, "DES", contenedorExtraido.codigo, muelle->buqueAtracado.codigo, codZona);
 
-    // =========================================================================
-    // OPCIÓN B: CHEQUEO DE ZARPE AUTOMÁTICO Y ATRACO DEL SIGUIENTE BUQUE EN COLA
-    // =========================================================================
-    if (colaVacia(&puerto->muelles[idxMuelle].buqueAtracado.sigContenedor))
+    printf("\n -> [DESCARGA OK] Contenedor %s descargado de %s (%s) a Zona %s (T=%d -> T=%d min).\n",
+           contenedorExtraido.codigo, codMuelle, muelle->buqueAtracado.codigo, codZona, minInicio, minFin);
+
+    // Chequeo de zarpe automatico al vaciar buque (+5 puntos)
+    if (colaVacia(&muelle->buqueAtracado.sigContenedor))
     {
-        printf(" -> [ZARPE] El Buque %s completo su descarga y zarpo del Muelle %s.\n",
-               puerto->muelles[idxMuelle].buqueAtracado.codigo, codMuelle);
+        puerto->puntuacionProvisoria += 5;
+        puerto->buquesDescargados++;
+        printf(" -> [ZARPE] El Buque %s completo su descarga y zarpo del Muelle %s (+5 pts).\n", muelle->buqueAtracado.codigo, codMuelle);
 
-        puerto->muelles[idxMuelle].disponible = 1; // Muelle Libre
-
-        // Si habia barcos esperando en la cola general, atraca inmediatamente el siguiente
-        if (!colaVacia(&puerto->colaBuques))
-        {
-            tBuque buqueSiguiente;
-            memset(&buqueSiguiente, 0, sizeof(tBuque));
-
-            if (sacarDeCola(&puerto->colaBuques, &buqueSiguiente, sizeof(tBuque)) == TODO_OK)
-            {
-                puerto->muelles[idxMuelle].disponible = 0; // Ocupado
-                puerto->muelles[idxMuelle].buqueAtracado = buqueSiguiente;
-
-                printf(" -> [ATRACO AUTOMATICO] El Buque %s salio de la cola y atraco en Muelle %s.\n",
-                       buqueSiguiente.codigo, codMuelle);
-            }
-        }
+        muelle->disponible = 1;
+        memset(&muelle->buqueAtracado, 0, sizeof(tBuque));
     }
 
     return TODO_OK;
 }
 
-//REU
-int reubicar(tLista *listaZonas, const char *codZonaOrigen, const char *codZonaDestino)
+// REU (Se ejecuta en T_fin)
+int reubicar(tPuerto *puerto, const char *codZonaOrigen, const char *codZonaDestino, int minInicio, int minFin)
 {
-    // 1. Localizar los nodos de ambas zonas en la lista dinamica
-    tNodo *nodoRetirar = localizarZona(listaZonas, codZonaOrigen);
-    tNodo *nodoInsertar = localizarZona(listaZonas, codZonaDestino);
+    if (strcmp(codZonaOrigen, codZonaDestino) == 0)
+    {
+        printf("\n[ERROR] No se puede reubicar en la misma zona (%s).\n", codZonaOrigen);
+        return OPCION_NO_VALIDA;
+    }
 
-    // 2. Validar existencia de ambos nodos ANTES de desreferenciarlos (evita Segmentation Fault)
+    tNodo *nodoRetirar = localizarZona(&puerto->listaZonas, codZonaOrigen);
+    tNodo *nodoInsertar = localizarZona(&puerto->listaZonas, codZonaDestino);
+
     if (nodoRetirar == NULL || nodoInsertar == NULL)
     {
         printf("\n[ERROR] Una o ambas zonas (%s, %s) no existen.\n", codZonaOrigen, codZonaDestino);
         return OPCION_NO_VALIDA;
     }
 
-    // 3. Castear de forma segura el puntero void* dato a (tZona *)
     tZona *zRetirar = (tZona *)nodoRetirar->dato;
     tZona *zInsertar = (tZona *)nodoInsertar->dato;
 
-    // 4. Validar que la zona de origen no este vacia
     if (pilaVacia(&zRetirar->pila))
     {
-        printf("\n[ERROR] La zona de origen %s esta vacia. No hay contenedores para reubicar.\n", codZonaOrigen);
+        printf("\n[ERROR] La zona de origen %s esta vacia.\n", codZonaOrigen);
         return OPCION_NO_VALIDA;
     }
 
-    // 5. Validar que la zona de destino no este llena
-    if (pilaLlena(&zInsertar->pila, sizeof(tContenedor)))
+    if (zInsertar->cantContenedores >= zInsertar->capacidad)
     {
-        printf("\n[ERROR] La zona de destino %s esta llena.\n", codZonaDestino);
+        printf("\n[ERROR] La zona de destino %s esta llena (cap=%d).\n", codZonaDestino, zInsertar->capacidad);
         return OPCION_NO_VALIDA;
     }
 
-    // 6. Transferencia segura usando el TDA Pila
     tContenedor container;
     memset(&container, 0, sizeof(tContenedor));
 
     if (sacarDePila(&zRetirar->pila, &container, sizeof(tContenedor)) == TODO_OK)
     {
-        ponerEnPila(&zInsertar->pila, &container, sizeof(tContenedor));
+        if (ponerEnPila(&zInsertar->pila, &container, sizeof(tContenedor)) != TODO_OK)
+        {
+            // Rollback: devolver el contenedor a la zona origen si falla apilar
+            ponerEnPila(&zRetirar->pila, &container, sizeof(tContenedor));
+            printf("\n[ERROR] Fallo al apilar en %s. Operacion cancelada sin cambios.\n", codZonaDestino);
+            return OPCION_NO_VALIDA;
+        }
 
-        // Actualizar capacidades relativas si las utilizas en tu struct tZona
-        zRetirar->capacidad++;
-        zInsertar->capacidad--;
+        zRetirar->cantContenedores--;
+        zInsertar->cantContenedores++;
+        puerto->operacionesRealizadas++;
+        puerto->reorganizacionesRealizadas++;
+
+        registrarHistorial(puerto, minInicio, minFin, "REU", container.codigo, codZonaOrigen, codZonaDestino);
 
         return TODO_OK;
     }
@@ -290,184 +458,74 @@ int reubicar(tLista *listaZonas, const char *codZonaOrigen, const char *codZonaD
     return OPCION_NO_VALIDA;
 }
 
-//Funciones de buques, camiones, contenedor, etc
-void mostrarMuelle(const void *muelleDato)
-{
-    const tMuelle *muelle = (const tMuelle*)muelleDato;
-
-    printf("  - Muelle %s: ", muelle->codigo);
-    if (muelle->disponible == 1)
-        printf("Disponible\n");
-    else
-        printf("Ocupado por Buque %s\n", muelle->buqueAtracado.codigo);
-}
-
-void mostrarBuque(const void *buqueDato)
-{
-    const tBuque *buque = (tBuque*)buqueDato;
-
-    tContenedor contenedor;
-    verPrimero(&buque->sigContenedor, &contenedor, sizeof(tContenedor));
-    printf("Buque %s: %s\n", buque->codigo, contenedor.codigo);
-
-}
-
-int actualizarBuquesCamiones(tPuerto *puerto)
-{
-    int eventoFuturo = NO_HAY_EVENTO_FUTURO;
-
-    FILE *archivo = fopen("puerto.txt", "r");
-    if (archivo == NULL)
-        return ARCHIVO_NO_ENCONTRADO;
-
-    char linea[MAX_LARGO_LINEA];
-
-    while(fgets(linea, sizeof(linea), archivo) != NULL)
-    {
-        linea[strcspn(linea, "\n")] = '\0';     // Sacamos el '\n'
-
-        if(linea[0] == 'B' || linea[0] == 'K')  //Se trabaja directamente sobre las lineas que empiezan por B o K
-        {
-            procesarLineaPuerto(linea, puerto);
-        }
-    }
-
-    fclose(archivo);
-
-    return eventoFuturo;
-}
-
-int procesarLineaPuerto(char *linea, tPuerto *puerto)
-{
-    char *token;
-    char *codigo;
-    char *codigoContenedor;
-    char *valorT;
-    char *contenedores;
-    int tiempo;
-    int eventoFuturo = NO_HAY_EVENTO_FUTURO;
-
-    tMuelle *muelle = NULL;
-    tBuque *buque;
-    tCamion *camion;
-    tContenedor *contenedor = (tContenedor*)malloc(sizeof(tContenedor));
-    if (contenedor == NULL)
-        return ERROR_SIN_MEM;
-
-    token = strtok(linea, ";");     //Busco el primer campo B00X o K00X
-    if(token == NULL)
-        return eventoFuturo;
-
-    codigo = token;                 //Guardo el codigo
-
-    token = strtok(NULL, ";");      //Busco el segundo campo: T=X
-    if(token == NULL)
-        return eventoFuturo;
-
-    valorT = token + 2;             //Salteamos "T="
-    tiempo = atoi(valorT);
-
-    token = strtok(NULL, ";");      //Busco el tercer campo: C=C10X,C10X,C10X...
-    if(token == NULL)
-        return eventoFuturo;
-
-    contenedores = token + 2;       //Salteamos "C="
-
-    if(tiempo > puerto->tiempoAnterior)
-    {
-        if(tiempo <= puerto->tiempoActual)
-        {
-            if(codigo[0] == 'B')
-            {
-                buque = (tBuque*)malloc(sizeof(tBuque));
-                if (buque == NULL)
-                    return ERROR_SIN_MEM;
-
-                strcpy(buque->codigo, codigo);
-                crearCola(&buque->sigContenedor);
-
-                codigoContenedor = strtok(contenedores, ",");   //Saco el codigo del contenedor
-
-                while(codigoContenedor != NULL)
-                {
-                    strcpy(contenedor->codigo, codigoContenedor);        //Guardo en la estructura tContenedor
-
-                    ponerEnCola(&buque->sigContenedor, contenedor, sizeof(tContenedor));
-
-                    codigoContenedor = strtok(NULL, ",");
-                }
-
-                if(buscarEnLista(&puerto->listaMuelles, NULL, &muelle, muelleDisponible, devolverMuelle))    //Busco si hay muelle disponible
-                {
-                    atracarBuque(muelle, buque);        //Si hay, atraco
-                }
-                else
-                    ponerEnCola(&puerto->colaBuques, buque, sizeof(tBuque));    //Si no hay, a la cola de espera
-            }
-            else if(codigo[0] == 'K')
-            {
-                camion = (tCamion*)malloc(sizeof(tCamion));
-
-                strcpy(camion->codigo, codigo);
-
-                codigoContenedor = strtok(contenedores, ",");
-
-                if(codigoContenedor != NULL)
-                {
-                    strcpy(camion->contenedorBuscado.codigo, codigoContenedor);
-                }
-
-                ponerEnCola(&puerto->colaCamiones, camion, sizeof(tCamion));   //Guardo el camion en la cola
-            }
-        }
-        else
-            eventoFuturo = HAY_EVENTO_FUTURO;
-    }
-
-    return eventoFuturo;
-}
-
-int muelleDisponible(const void *muelleDato, const void *nulo)
-{
-    const tMuelle *muelle = (const tMuelle*)muelleDato;
-
-    return (muelle->disponible == 1);
-}
-
-void devolverMuelle(void *dato, void *destino)
-{
-    *(tMuelle **)destino = dato;
-}
-
-void atracarBuque(tMuelle *muelle, tBuque *buque)
-{
-    muelle->disponible = 0;
-    muelle->buqueAtracado = *buque;
-}
-
 void liberarMemoriaPuerto(tPuerto *puerto)
 {
+    if (puerto == NULL)
+        return;
+
     // 1. Liberar pilas de contenedores de cada zona y la lista de zonas
     tNodo *nodoZona = puerto->listaZonas;
     while (nodoZona != NULL)
     {
         tZona *z = (tZona *)nodoZona->dato;
-        vaciarPila(&z->pila); // Vacía los contenedores apilados
+        vaciarPila(&z->pila);
         nodoZona = nodoZona->sig;
     }
     vaciarLista(&puerto->listaZonas);
 
-    // 2. Liberar contenedores pendientes dentro de los buques en cola
+    // 2. Liberar colas de contenedores de buques atracados y la lista de muelles
+    tNodo *nodoMuelle = puerto->listaMuelles;
+    while (nodoMuelle != NULL)
+    {
+        tMuelle *m = (tMuelle *)nodoMuelle->dato;
+        if (m->disponible == 0)
+        {
+            vaciarCola(&m->buqueAtracado.sigContenedor);
+        }
+        nodoMuelle = nodoMuelle->sig;
+    }
+    vaciarLista(&puerto->listaMuelles);
+
+    // 3. Liberar contenedores pendientes dentro de los buques en cola
     while (!colaVacia(&puerto->colaBuques))
     {
         tBuque b;
         sacarDeCola(&puerto->colaBuques, &b, sizeof(tBuque));
-        vaciarCola(&b.sigContenedor); // Vacía la cola interna de contenedores del buque
+        vaciarCola(&b.sigContenedor);
     }
     vaciarCola(&puerto->colaBuques);
 
-    // 3. Liberar cola de camiones
+    // 4. Liberar cola de camiones e historial de operaciones
     vaciarCola(&puerto->colaCamiones);
+    vaciarLista(&puerto->historialOperaciones);
+}
 
-    printf("\n[INFO] Memoria del puerto liberada correctamente en su totalidad.\n");
+int proximoMinutoEvento(FILE *archEscenario, int tiempoActual, int duracionJornada)
+{
+    if (archEscenario == NULL)
+        return -1;
+
+    char linea[200];
+    int tiempoArribo;
+    int minT = -1;
+    long pos = ftell(archEscenario);
+
+    rewind(archEscenario);
+    while (fgets(linea, sizeof(linea), archEscenario) != NULL)
+    {
+        if (linea[0] == 'B' || linea[0] == 'K')
+        {
+            if (sscanf(linea, "%*[^;];T=%d;", &tiempoArribo) == 1)
+            {
+                if (tiempoArribo > tiempoActual && tiempoArribo <= duracionJornada)
+                {
+                    if (minT == -1 || tiempoArribo < minT)
+                        minT = tiempoArribo;
+                }
+            }
+        }
+    }
+
+    fseek(archEscenario, pos, SEEK_SET);
+    return minT;
 }
