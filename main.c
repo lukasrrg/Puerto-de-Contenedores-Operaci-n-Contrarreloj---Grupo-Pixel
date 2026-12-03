@@ -5,11 +5,16 @@ int main()
     int estadoActualDeJuego = PANTALLA_INICIAL;
     tConfiguracion configuracion;
     char nombreOp[TAM_MAX_NOMBRE_OPERADOR];
-    tPuerto miPuerto;
-    tZona nuevaZona;
+    //tZona nuevaZona;
     tArbol arbolEstadisticas;
 
     crearArbol(&arbolEstadisticas);
+    FILE *archOps = fopen("operadores.bin", "rb");
+    if (archOps != NULL)
+    {
+        indexarOperadores(&arbolEstadisticas, archOps);
+        fclose(archOps);
+    }
 
     while (estadoActualDeJuego != SALIR)
     {
@@ -41,6 +46,7 @@ int main()
             memset(&miPuerto, 0, sizeof(tPuerto));
             miPuerto.tiempoActual = 0;
             miPuerto.puntuacionProvisoria = 0;
+            miPuerto.tiempoUltimoArriboProcesado = -1;
 
             // Controlar que la cantidad de muelles no supere el tamano del arreglo
             if (configuracion.cantidad_muelles > 10)
@@ -65,6 +71,7 @@ int main()
             {
                 tZona nuevaZona;
                 memset(&nuevaZona, 0, sizeof(tZona));
+                nuevaZona.capacidad = configuracion.cap_max_pila;
                 snprintf(nuevaZona.codigo, sizeof(nuevaZona.codigo), "Z%d", i + 1);
                 crearPila(&nuevaZona.pila); // Inicializa la pila interna de la zona
 
@@ -84,29 +91,7 @@ int main()
             break;
 
         case ESTADISTICAS:
-            system("cls");
-            printf("=================== HISTORIAL Y RANKING DE OPERADORES ===================\n");
-
-            FILE *archTxt = fopen("operadores.txt", "rt");
-            if (archTxt == NULL)
-            {
-                printf("  [INFO] No hay estadisticas registradas todavia en 'operadores.txt'.\n");
-            }
-            else
-            {
-                char linea[150];
-                while (fgets(linea, sizeof(linea), archTxt) != NULL)
-                {
-                    printf("  %s", linea);
-                }
-                fclose(archTxt);
-            }
-
-            printf("=========================================================================\n");
-            printf("\nPresione Enter para volver al menu principal...");
-            fflush(stdin);
-            getchar();
-
+            mostrarPantallaEstadisticas();
             estadoActualDeJuego = PANTALLA_INICIAL;
             break;
 

@@ -1,2 +1,4 @@
 Operador: MEL        | Puntaje: 24    pts | Operaciones: 6  
 Operador: MEL        | Puntaje: 50    pts | Operaciones: 6  
+Operador: MANUE      | Puntaje: 0     pts | Operaciones: 1  
+Operador: MNUEL      | Puntaje: 32    pts | Operaciones: 5  

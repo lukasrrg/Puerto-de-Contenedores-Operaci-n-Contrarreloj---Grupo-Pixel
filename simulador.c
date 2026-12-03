@@ -67,6 +67,213 @@ int ingresarNombreOperador(char *nombreDestino)
     return TODO_OK;
 }
 
+<<<<<<< Updated upstream
+=======
+void jornadaOperativa(tPuerto *puerto, tConfiguracion *configuracion, char *nombreOp, tArbol *arbolEstadisticas)
+{
+    char lineaComando[100];
+    char comando[10];
+    int  jornadaActiva = JORNADA_ACTIVA;
+    int  duracion      = configuracion->duracion_jornada_minutos;
+
+    FILE *archEscenario = fopen("puerto.txt", "rt");
+
+    while (jornadaActiva && puerto->tiempoActual < duracion)
+    {
+        system("cls");
+        printf("=== MINUTO ACTUAL T = %d min ===\n", puerto->tiempoActual);
+
+        /* 1. Procesar arribos del minuto T actual */
+        if (archEscenario != NULL)
+            procesarArribosDelMinuto(archEscenario, puerto);
+
+        /* 2. FINALIZACION NORMAL (pag. 2 y 6) */
+        if (puedeFinalizarNormalmente(puerto, archEscenario, duracion))
+        {
+            printf("\n=== FINALIZACION NORMAL (T = %d) ===\n", puerto->tiempoActual);
+            printf("No quedan eventos futuros, ni buques con carga pendiente, ni camiones esperando.\n");
+            jornadaActiva = FIN_DE_JORNADA;
+            break;
+        }
+
+        /* 3. BLOQUEO OPERATIVO (pag. 6) */
+        if (hayBloqueoOperativo(puerto, archEscenario, duracion, configuracion))
+        {
+            printf("\n=== BLOQUEO OPERATIVO (T = %d) ===\n", puerto->tiempoActual);
+            printf("No hay operaciones validas y no quedan eventos futuros.\n");
+            jornadaActiva = FIN_DE_JORNADA;
+            break;
+        }
+
+        /* 4. AUTO-AVANCE (pag. 3): sin operacion valida pero con eventos futuros */
+        if (!hayOperacionValida(puerto, configuracion))
+        {
+            int proximoT = obtenerProximoEvento(puerto, archEscenario, duracion);
+            if (proximoT > puerto->tiempoActual)
+            {
+                printf("\n -> [AUTO-AVANCE] Sin operaciones validas. T=%d -> T=%d\n",
+                       puerto->tiempoActual, proximoT);
+                puerto->tiempoActual = proximoT;
+                continue;
+            }
+        }
+
+        /* 5. Prompt al operador */
+        printf("\n<%s> OPERADOR> ", nombreOp);
+
+        if (fgets(lineaComando, sizeof(lineaComando), stdin) != NULL &&
+            sscanf(lineaComando, "%s", comando) == 1)
+        {
+            stringMayuscula(comando);
+
+            if (strcmp(comando, "VER") == 0)
+            {
+                mostrarEstadoPuerto(puerto);
+                printf("\nPresione Enter para continuar...");
+                fflush(stdin);
+                getchar();
+            }
+            else if (strcmp(comando, "DES") == 0)
+            {
+                char codMuelle[TAM_COD_MUELLE];
+                char codZona[TAM_COD_ZONA];
+
+                if (sscanf(lineaComando, "%*s %s %s", codMuelle, codZona) == 2)
+                {
+                    stringMayuscula(codMuelle);
+                    stringMayuscula(codZona);
+                    descargar(puerto, configuracion, codMuelle, codZona);
+                }
+                else
+                    printf("\n[ERROR] Sintaxis incorrecta. Uso: DES <muelle> <zona> (Ej: DES M1 Z1)\n");
+
+                printf("\nPresione Enter para continuar...");
+                fflush(stdin);
+                getchar();
+            }
+            else if (strcmp(comando, "REU") == 0)
+            {
+                char codZonaOrig[TAM_COD_ZONA];
+                char codZonaDest[TAM_COD_ZONA];
+
+                if (sscanf(lineaComando, "%*s %s %s", codZonaOrig, codZonaDest) == 2)
+                {
+                    stringMayuscula(codZonaOrig);
+                    stringMayuscula(codZonaDest);
+                    if (reubicar(&puerto->listaZonas, codZonaOrig, codZonaDest) == TODO_OK)
+                    {
+                        puerto->tiempoActual += configuracion->tiempo_reubicacion_contenedor;
+                        printf("\n -> [REUBICACION OK] Contenedor movido de %s a %s (+%d min -> T=%d min).\n",
+                               codZonaOrig, codZonaDest,
+                               configuracion->tiempo_reubicacion_contenedor,
+                               puerto->tiempoActual);
+                    }
+                }
+                else
+                    printf("\n[ERROR] Sintaxis incorrecta. Uso: REU <zonaOrigen> <zonaDestino> (Ej: REU Z1 Z2)\n");
+
+                printf("\nPresione Enter para continuar...");
+                fflush(stdin);
+                getchar();
+            }
+            else if (strcmp(comando, "ENT") == 0)
+            {
+                if (entregarContenedor(puerto) == TODO_OK)
+                {
+                    puerto->tiempoActual += configuracion->tiempo_carga_camion;
+                    puerto->puntuacionProvisoria += 10;
+                    printf("\n -> [ENTREGA OK] Contenedor entregado al camion (+10 pts | T=%d min).\n",
+                           puerto->tiempoActual);
+                }
+                else
+                    printf("\n[ERROR] No se pudo entregar el contenedor.\n");
+
+                printf("\nPresione Enter para continuar...");
+                fflush(stdin);
+                getchar();
+            }
+            else if (strcmp(comando, "ESP") == 0)
+            {
+                puerto->tiempoActual++;
+            }
+            else if (strcmp(comando, "SALIR") == 0)
+            {
+                jornadaActiva = FIN_DE_JORNADA;
+            }
+            else
+            {
+                printf("\n[ERROR] Comando no reconocido. Intente VER, DES, REU, ENT, ESP o SALIR.\n");
+                printf("\nPresione Enter para continuar...");
+                fflush(stdin);
+                getchar();
+            }
+        }
+    }
+
+    if (archEscenario != NULL)
+        fclose(archEscenario);
+
+    if (puerto->tiempoActual >= duracion && jornadaActiva != FIN_DE_JORNADA)
+        printf("\n=== TIEMPO LIMITE ALCANZADO: FIN DE LA JORNADA (T = %d min) ===\n", puerto->tiempoActual);
+
+    finalizarJornada(puerto, arbolEstadisticas, nombreOp);
+}
+
+void mostrarPantallaEstadisticas(void)
+{
+    system("cls");
+    printf("=================== RANKING DE OPERADORES ===================\n\n");
+
+    FILE *arch = fopen("operadores.bin", "rb");
+    if (arch == NULL)
+    {
+        printf("  [INFO] No hay estadisticas registradas todavia.\n");
+    }
+    else
+    {
+        tArbol arbolOps;
+        crearArbol(&arbolOps);
+        indexarOperadores(&arbolOps, arch);
+        fclose(arch);
+
+        mostrarRankingDesdeArbol(arbolOps);
+        liberarArbol(&arbolOps);
+    }
+
+    printf("\n=============================================================\n");
+    printf("\nPresione Enter para volver al menu principal...");
+    fflush(stdin);
+    getchar();
+}
+
+void actualizarEstadisticasOperador(tArbol *pa, const char *nombreOp, int puntaje, int operaciones)
+{
+    if (pa == NULL || nombreOp == NULL)
+        return;
+
+    tOperador clave;
+    memset(&clave, 0, sizeof(tOperador));
+    strncpy(clave.nombre, nombreOp, sizeof(clave.nombre) - 1);
+
+    tNodoA **nodo = buscarClave(pa, &clave, cmpOperadorNombre);
+
+    if (nodo != NULL && *nodo != NULL)
+    {
+        tOperador *op = (tOperador *)((*nodo)->dato);
+        op->puntuacionTotal  += puntaje;
+        op->operacionesTotales += operaciones;
+    }
+    else
+    {
+        tOperador nuevo;
+        memset(&nuevo, 0, sizeof(tOperador));
+        strncpy(nuevo.nombre, nombreOp, sizeof(nuevo.nombre) - 1);
+        nuevo.puntuacionTotal   = puntaje;
+        nuevo.operacionesTotales = operaciones;
+        insertarEnArbol(pa, &nuevo, sizeof(tOperador), cmpOperadorNombre);
+    }
+}
+>>>>>>> Stashed changes
 
 //Funciones configuracion
 int obtenerValorConfiguracion(char *cadena, FILE *archivo)
@@ -335,10 +542,17 @@ int procesarArribosDelMinuto(FILE *archEscenario, tPuerto *puerto)
     if (archEscenario == NULL || puerto == NULL)
         return ARCHIVO_NO_ENCONTRADO;
 
+    /* Si ya procesamos los arribos de este mismo minuto, no repetir */
+    if (puerto->tiempoActual <= puerto->tiempoUltimoArriboProcesado)
+        return TODO_OK;
+
     char linea[200];
     int tiempoArribo;
 
+<<<<<<< Updated upstream
     // Reposicionamos al inicio del archivo para escanear los arribos del minuto T actual
+=======
+>>>>>>> Stashed changes
     rewind(archEscenario);
 
     while (fgets(linea, sizeof(linea), archEscenario) != NULL)
@@ -346,32 +560,47 @@ int procesarArribosDelMinuto(FILE *archEscenario, tPuerto *puerto)
         if (linea[0] == '[' || linea[0] == '\n' || linea[0] == '\r')
             continue;
 
+<<<<<<< Updated upstream
         // 1. CAMIONES (L�neas que empiezan con 'K')
+=======
+        /* CAMION */
+>>>>>>> Stashed changes
         if (linea[0] == 'K')
         {
             tCamion nuevoCamion;
             memset(&nuevoCamion, 0, sizeof(tCamion));
 
-            if (sscanf(linea, "%[^;];T=%d;C=%s", nuevoCamion.codigo, &tiempoArribo, nuevoCamion.contenedorBuscado.codigo) == 3)
+            if (sscanf(linea, "%[^;];T=%d;C=%s",
+                       nuevoCamion.codigo, &tiempoArribo,
+                       nuevoCamion.contenedorBuscado.codigo) == 3)
             {
-                if (tiempoArribo == puerto->tiempoActual)
+                /* Procesar solo arribos NUEVOS (entre el ultimo procesado y el actual) */
+                if (tiempoArribo > puerto->tiempoUltimoArriboProcesado &&
+                    tiempoArribo <= puerto->tiempoActual)
                 {
                     ponerEnCola(&puerto->colaCamiones, &nuevoCamion, sizeof(tCamion));
                     printf(" -> [ARRIBO T=%d] Camion %s arribo buscando %s.\n",
-                           puerto->tiempoActual, nuevoCamion.codigo, nuevoCamion.contenedorBuscado.codigo);
+                           tiempoArribo, nuevoCamion.codigo,
+                           nuevoCamion.contenedorBuscado.codigo);
                 }
             }
         }
+<<<<<<< Updated upstream
         // 2. BUQUES (L�neas que empiezan con 'B')
+=======
+        /* BUQUE */
+>>>>>>> Stashed changes
         else if (linea[0] == 'B')
         {
             tBuque nuevoBuque;
             char listaContenedores[100];
             memset(&nuevoBuque, 0, sizeof(tBuque));
 
-            if (sscanf(linea, "%[^;];T=%d;C=%s", nuevoBuque.codigo, &tiempoArribo, listaContenedores) == 3)
+            if (sscanf(linea, "%[^;];T=%d;C=%s",
+                       nuevoBuque.codigo, &tiempoArribo, listaContenedores) == 3)
             {
-                if (tiempoArribo == puerto->tiempoActual)
+                if (tiempoArribo > puerto->tiempoUltimoArriboProcesado &&
+                    tiempoArribo <= puerto->tiempoActual)
                 {
                     crearCola(&nuevoBuque.sigContenedor);
 
@@ -381,13 +610,16 @@ int procesarArribosDelMinuto(FILE *archEscenario, tPuerto *puerto)
                         tContenedor cont;
                         memset(&cont, 0, sizeof(tContenedor));
                         snprintf(cont.codigo, sizeof(cont.codigo), "%s", token);
-
                         ponerEnCola(&nuevoBuque.sigContenedor, &cont, sizeof(tContenedor));
                         token = strtok(NULL, ",\r\n");
                     }
 
+<<<<<<< Updated upstream
                     // Buscamos un muelle disponible para atracarlo
                     int idxMuelle = -1;
+=======
+                    int idxMuelleLibre = -1;
+>>>>>>> Stashed changes
                     for (int i = 0; i < puerto->cantMuelles; i++)
                     {
                         if (puerto->muelles[i].disponible == 1)
@@ -399,26 +631,112 @@ int procesarArribosDelMinuto(FILE *archEscenario, tPuerto *puerto)
 
                     if (idxMuelle != -1)
                     {
+<<<<<<< Updated upstream
                         puerto->muelles[idxMuelle].disponible = 0; // Ocupado
                         puerto->muelles[idxMuelle].buqueAtracado = nuevoBuque;
 
                         printf(" -> [ATRACO T=%d] Buque %s atraco directamente en Muelle %s.\n",
                                puerto->tiempoActual, nuevoBuque.codigo, puerto->muelles[idxMuelle].codigo);
+=======
+                        puerto->muelles[idxMuelleLibre].disponible = 0;
+                        puerto->muelles[idxMuelleLibre].buqueAtracado = nuevoBuque;
+                        printf(" -> [ATRACO T=%d] Buque %s atraco directamente en Muelle %s.\n",
+                               tiempoArribo, nuevoBuque.codigo,
+                               puerto->muelles[idxMuelleLibre].codigo);
+>>>>>>> Stashed changes
                     }
                     else
                     {
                         ponerEnCola(&puerto->colaBuques, &nuevoBuque, sizeof(tBuque));
+<<<<<<< Updated upstream
                         printf(" -> [ARRIBO T=%d] Buque %s encolado (Muelles ocupados).\n",
                                puerto->tiempoActual, nuevoBuque.codigo);
+=======
+                        printf(" -> [ARRIBO T=%d] Buque %s ingreso a la cola de espera (Muelles ocupados).\n",
+                               tiempoArribo, nuevoBuque.codigo);
+>>>>>>> Stashed changes
                     }
                 }
             }
         }
     }
 
+    /* Marcar este minuto como procesado */
+    puerto->tiempoUltimoArriboProcesado = puerto->tiempoActual;
     return TODO_OK;
 }
 
+<<<<<<< Updated upstream
+=======
+//Registrar una operación válida incrementando el contador
+void registrarOperacionOperador(tPuerto *puerto)
+{
+    puerto->operacionesRealizadas++;
+}
+
+void finalizarJornada(tPuerto *puerto, tArbol *arbolEstadisticas, const char *nombreOperador)
+{
+    printf("\n=========================================\n");
+    printf("         FIN DE LA SIMULACION            \n");
+    printf("=========================================\n");
+
+    int camionesSinAtender = 0;
+    tNodo *nodoCam = puerto->colaCamiones.pri;
+    while (nodoCam != NULL)
+    {
+        camionesSinAtender++;
+        nodoCam = nodoCam->sig;
+    }
+
+    int penalizacion = camionesSinAtender * 2;
+    int puntajeAntes = puerto->puntuacionProvisoria;
+    puerto->puntuacionProvisoria -= penalizacion;
+    if (puerto->puntuacionProvisoria < 0)
+        puerto->puntuacionProvisoria = 0;
+
+    printf("Operador: %s\n", nombreOperador);
+    printf("Operaciones validas realizadas: %d\n", puerto->operacionesRealizadas);
+    printf("Puntaje antes de penalizacion: %d pts\n", puntajeAntes);
+    printf("Camiones sin atender en cola: %d (-%d pts)\n", camionesSinAtender, penalizacion);
+    printf("PUNTAJE FINAL DE LA JORNADA: %d pts\n", puerto->puntuacionProvisoria);
+
+    /* Actualizar ABB en RAM */
+    actualizarEstadisticasOperador(arbolEstadisticas, nombreOperador,
+                                   puerto->puntuacionProvisoria,
+                                   puerto->operacionesRealizadas);
+
+    /* Persistir ABB en operadores.bin (in-order => ordenado por nombre) */
+    FILE *archBin = fopen("operadores.bin", "wb");
+    if (archBin != NULL)
+    {
+        guardarArbolEnArchivoRec(*arbolEstadisticas, archBin);
+        fclose(archBin);
+        printf("\n[SISTEMA] Ranking guardado en 'operadores.bin'.\n");
+    }
+    else
+    {
+        printf("\n[ERROR] No se pudo abrir 'operadores.bin' para guardar.\n");
+    }
+
+    printf("\nPresione Enter para volver al menu principal...");
+    fflush(stdin);
+    getchar();
+
+    vaciarLista(&puerto->listaZonas);
+    vaciarCola(&puerto->colaBuques);
+    vaciarCola(&puerto->colaCamiones);
+}
+
+void guardarArbolEnArchivoRec(tArbol pa, FILE *arch)
+{
+    if (pa == NULL || arch == NULL)
+        return;
+    guardarArbolEnArchivoRec(pa->izq, arch);
+    fwrite(pa->dato, sizeof(tOperador), 1, arch);   // <-- antes era &(pa->dato) (BUG)
+    guardarArbolEnArchivoRec(pa->der, arch);
+}
+
+>>>>>>> Stashed changes
 //Funciones auxiliares
 void stringMayuscula(char *str)
 {
@@ -436,3 +754,122 @@ int cmpCodZona(const void* c1, const void* c2)
     cod2= (const char *) c2;
     return strcmp(cod1,cod2);
 }
+<<<<<<< Updated upstream
+=======
+
+// Función de comparación para ordenar los operadores por nombre en el ABB
+int cmpOperadorNombre(const void *e1, const void *e2)
+{
+    const tOperador *op1 = (const tOperador *)e1;
+    const tOperador *op2 = (const tOperador *)e2;
+    return strcmp(op1->nombre, op2->nombre);
+}
+
+// Función de acción para imprimir cada operador en el recorrido In-Order
+void mostrarOperador(const void *dato)
+{
+    const tOperador *op = (const tOperador *)dato;
+    printf("  %-10s | Puntaje: %-6d | Operaciones: %d\n",
+           op->nombre, op->puntuacionTotal, op->operacionesTotales);
+}
+
+
+//Funciones de archivo
+
+/* ---- Cargar archivo ordenado por nombre en ABB balanceado ---- */
+void cargarOperadoresEnBalanceado(tArbol *pa, FILE *arch, int ini, int fin)
+{
+    if (ini > fin)
+        return;
+
+    int med = (ini + fin) / 2;
+    tOperador op;
+
+    fseek(arch, med * (long)sizeof(tOperador), SEEK_SET);
+    if (fread(&op, sizeof(tOperador), 1, arch) != 1)
+        return;
+
+    insertarEnArbol(pa, &op, sizeof(tOperador), cmpOperadorNombre);
+    cargarOperadoresEnBalanceado(pa, arch, ini, med - 1);
+    cargarOperadoresEnBalanceado(pa, arch, med + 1, fin);
+}
+
+int indexarOperadores(tArbol *pa, FILE *arch)
+{
+    fseek(arch, 0, SEEK_END);
+    long bytes = ftell(arch);
+    int cant = (int)(bytes / (long)sizeof(tOperador));
+    if (cant == 0)
+        return 0;
+    cargarOperadoresEnBalanceado(pa, arch, 0, cant - 1);
+    return cant;
+}
+
+/* ---- Comparador de ranking: puntaje DESC, operaciones DESC, nombre ASC ---- */
+int cmpRanking(const void *e1, const void *e2)
+{
+    const tOperador *a = (const tOperador *)e1;
+    const tOperador *b = (const tOperador *)e2;
+
+    if (a->puntuacionTotal != b->puntuacionTotal)
+        return b->puntuacionTotal - a->puntuacionTotal;
+    if (a->operacionesTotales != b->operacionesTotales)
+        return b->operacionesTotales - a->operacionesTotales;
+    return strcmp(a->nombre, b->nombre);
+}
+
+/* ---- Copia in-order del ABB a un arreglo ---- */
+static void copiarInOrder(tArbol pa, tOperador *arr, int *idx)
+{
+    if (pa == NULL)
+        return;
+    copiarInOrder(pa->izq, arr, idx);
+    arr[*idx] = *(tOperador *)pa->dato;
+    (*idx)++;
+    copiarInOrder(pa->der, arr, idx);
+}
+
+int contarNodos(tArbol arbol)
+{
+    if (arbol == NULL) return 0;
+    return 1 + contarNodos(arbol->izq) + contarNodos(arbol->der);
+}
+
+/* ---- Mostrar ranking (copia + qsort, sin tocar el ABB) ---- */
+void mostrarRankingDesdeArbol(tArbol arbol)
+{
+    if (arbol == NULL)
+    {
+        printf("  [INFO] No hay operadores registrados todavia.\n");
+        return;
+    }
+
+    int cant = contarNodos(arbol);
+    tOperador *arr = (tOperador *)malloc(sizeof(tOperador) * cant);
+    if (arr == NULL)
+        return;
+
+    int idx = 0;
+    copiarInOrder(arbol, arr, &idx);
+    qsort(arr, cant, sizeof(tOperador), cmpRanking);
+
+    printf("  %-4s | %-10s | %-9s | %s\n", "Pos", "Operador", "Puntaje", "Operaciones");
+    printf("  -------------------------------------------\n");
+    for (int i = 0; i < cant; i++)
+        printf("  %-4d | %-10s | %-9d | %d\n",
+               i + 1, arr[i].nombre,
+               arr[i].puntuacionTotal, arr[i].operacionesTotales);
+
+    free(arr);
+}
+
+void liberarArbol(tArbol *pa)
+{
+    if (*pa == NULL) return;
+    liberarArbol(&(*pa)->izq);
+    liberarArbol(&(*pa)->der);
+    free((*pa)->dato);
+    free(*pa);
+    *pa = NULL;
+}
+>>>>>>> Stashed changes

@@ -54,14 +54,15 @@ typedef struct
 typedef struct
 {
     char nombre[TAM_MAX_NOMBRE_OPERADOR];
-    int partidasJugadas;
-    int maxPuntaje;
+    int puntuacionTotal;
+    int operacionesTotales;
 } tOperador;
 
 
 typedef struct
 {
     int tiempoActual;
+    int tiempoUltimoArriboProcesado;
     int puntuacionProvisoria;
     tLista listaMuelles;
     tMuelle muelles[10];     // <--- Arreglo de muelles
@@ -81,5 +82,14 @@ int descargar(tPuerto *puerto, const tConfiguracion *config, const char *codMuel
 int reubicar(tLista *listaZonas, const char codZona); //REU
 
 void mostrarMuelle(const void *muelle);
+
+//Funciones bloqueo operativo
+int hayEventosFuturos(const tPuerto *puerto, FILE *archEscenario, int duracionJornada);
+int hayBuquesPendientes(const tPuerto *puerto);
+int hayCamionesPendientes(const tPuerto *puerto);
+int hayOperacionValida(const tPuerto *puerto, const tConfiguracion *config);
+int obtenerProximoEvento(const tPuerto *puerto, FILE *archEscenario, int duracionJornada);
+int puedeFinalizarNormalmente(const tPuerto *puerto, FILE *archEscenario, int duracionJornada);
+int hayBloqueoOperativo(const tPuerto *puerto, FILE *archEscenario, int duracionJornada, const tConfiguracion *config);
 
 #endif // PUERTO_H_INCLUDED
